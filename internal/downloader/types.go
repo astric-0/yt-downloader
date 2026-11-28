@@ -4,6 +4,7 @@ package downloader
 const (
 	DefaultOutputTemplate = "%(title)s [%(id)s].%(ext)s"
 	DefaultMergeFormat    = "mp4"
+	DefaultAudioFormat    = "wav"
 	progressPrefix        = "YTD_PROGRESS|"
 )
 
@@ -39,11 +40,47 @@ type DownloadOptions struct {
 	URL            string
 	OutputDir      string
 	OutputTemplate string
+	Name           string
 	Format         string
 	MergeFormat    string
 	MaxHeight      int
 	ExtraArgs      []string
 	OnProgress     func(Progress)
+}
+
+// ClipSpec defines a single timestamped clip to extract from a video.
+type ClipSpec struct {
+	Start       string
+	End         string
+	Name        string
+	OutputDir   string
+	AudioOnly   bool
+	AudioFormat string
+}
+
+// ClipDownloadOptions configures multi-clip extraction from a single video URL.
+type ClipDownloadOptions struct {
+	URL            string
+	OutputDir      string
+	Format         string
+	MergeFormat    string
+	MaxHeight      int
+	Duration       float64
+	PaddingSeconds float64
+	ForceKeyframes bool
+	AudioOnly      bool
+	AudioFormat    string
+	ExtraArgs      []string
+	Clips          []ClipSpec
+	OnProgress     func(clipIndex int, p Progress)
+}
+
+// ClipResult reports the outcome of downloading a single clip in a batch.
+type ClipResult struct {
+	Index      int
+	Clip       ClipSpec
+	OutputPath string
+	Err        error
 }
 
 // Progress represents a single progress update emitted during a download.

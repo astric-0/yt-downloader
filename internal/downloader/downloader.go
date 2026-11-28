@@ -113,7 +113,11 @@ func (d *Downloader) buildDownloadArgs(opts DownloadOptions) []string {
 	}
 	tmpl := opts.OutputTemplate
 	if tmpl == "" {
-		tmpl = DefaultOutputTemplate
+		if strings.TrimSpace(opts.Name) != "" {
+			tmpl = SanitizeFilename(opts.Name) + ".%(ext)s"
+		} else {
+			tmpl = DefaultOutputTemplate
+		}
 	}
 	mergeFmt := opts.MergeFormat
 	if mergeFmt == "" {
