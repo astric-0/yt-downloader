@@ -1,5 +1,6 @@
 # Binaries
 *.exe
+!releases/*.exe
 *.exe~
 *.dll
 *.so

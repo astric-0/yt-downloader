@@ -9,10 +9,18 @@ A Windows desktop app for downloading YouTube videos and extracting multiple tim
 - **Full Video Downloads:** Download individual videos in editing-friendly formats (MP4 H.264/AAC, or WAV/MP3 for audio clips) with optional custom naming.
 - **Dependency Check:** Verifies `yt-dlp` and `ffmpeg` availability on startup.
 
+## Download (Pre-built Windows `.exe`)
+
+If you don't want to build from source, grab the latest versioned executable from the [`releases/`](releases/) folder:
+
+- **Latest (`v0.1.0`):** [`releases/ytd-v0.1.0-windows-amd64.exe`](releases/ytd-v0.1.0-windows-amd64.exe)
+
+> **Note:** Make sure [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`ffmpeg`](https://ffmpeg.org/) are installed (via `winget` below) or placed in a `bin\` folder next to the `.exe`.
+
 ## Tech Stack
 
 - **Language:** Go (`go1.27+`)
-- **Desktop GUI:** [Wails](https://wails.io/) (Go backend + WebView2 frontend) *(to be added in UI issue #5)*
+- **Desktop GUI:** [Wails](https://wails.io/) (Go backend + WebView2 frontend)
 - **Download Engine:** [`yt-dlp`](https://github.com/yt-dlp/yt-dlp)
 - **Media Processing:** [`ffmpeg`](https://ffmpeg.org/) (merging streams & cutting timestamped segments)
 
@@ -22,10 +30,15 @@ A Windows desktop app for downloading YouTube videos and extracting multiple tim
 yt-downloader/
 ├── cmd/
 │   └── ytd/
-│       └── main.go          # CLI / app entry point
+│       └── main.go          # CLI dependency check entry point
+├── frontend/                # Desktop GUI (HTML/CSS/JS)
 ├── internal/
+│   ├── app/                 # Wails application bindings & conflict/cleanup logic
 │   ├── deps/                # yt-dlp & ffmpeg discovery/checks
-│   └── downloader/          # yt-dlp wrapper, clip extraction & naming logic
+│   └── downloader/          # yt-dlp/ffmpeg wrapper, clip extraction & naming logic
+├── releases/                # Versioned pre-built Windows executables
+├── main.go                  # Wails desktop app entry point
+├── wails.json               # Wails project configuration
 ├── .gitignore
 ├── go.mod
 └── README.md
@@ -52,9 +65,12 @@ winget install Gyan.FFmpeg
 # Run Go unit tests
 go test ./...
 
-# Run desktop app in dev mode (once Wails is wired in #5)
+# Run desktop app in dev mode
 wails dev
 
 # Build standalone executable
 wails build
+
+# Publish a versioned release binary
+Copy-Item build\bin\ytd.exe releases\ytd-v0.1.0-windows-amd64.exe
 ```
