@@ -1,0 +1,23 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/bin/
+/dist/
+
+# Test & coverage
+*.test
+*.out
+
+# Local downloads & temp files
+/downloads/
+*.part
+*.ytdl
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
