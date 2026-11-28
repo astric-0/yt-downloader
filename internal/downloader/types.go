@@ -1,5 +1,7 @@
 package downloader
 
+import "context"
+
 // Default download settings used when DownloadOptions fields are left empty.
 const (
 	DefaultOutputTemplate = "%(title)s [%(id)s].%(ext)s"
@@ -44,6 +46,7 @@ type DownloadOptions struct {
 	Format         string
 	MergeFormat    string
 	MaxHeight      int
+	ForceOverwrite bool
 	ExtraArgs      []string
 	OnProgress     func(Progress)
 }
@@ -56,6 +59,7 @@ type ClipSpec struct {
 	OutputDir   string
 	AudioOnly   bool
 	AudioFormat string
+	Skip        bool
 }
 
 // ClipDownloadOptions configures multi-clip extraction from a single video URL.
@@ -70,8 +74,12 @@ type ClipDownloadOptions struct {
 	ForceKeyframes bool
 	AudioOnly      bool
 	AudioFormat    string
+	MaxConcurrency int
+	ForceOverwrite bool
 	ExtraArgs      []string
 	Clips          []ClipSpec
+	ClipContext    func(clipIndex int) context.Context
+	OnClipStart    func(clipIndex int, outputPath string)
 	OnProgress     func(clipIndex int, p Progress)
 }
 

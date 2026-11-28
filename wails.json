@@ -1,0 +1,12 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "yt-downloader",
+  "outputfilename": "ytd",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dir": "frontend",
+  "wailsjsdir": "./frontend",
+  "author": {
+    "name": "astric-0"
+  }
+}

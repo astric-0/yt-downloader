@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestParseTimestamp(t *testing.T) {
@@ -172,28 +176,45 @@ func TestDownloadClipsBatchResilience(t *testing.T) {
 		t.Fatal("expected error for negative PaddingSeconds")
 	}
 
+	d.runCmd = func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+		return nil, errors.New("resolve failed; test fallback")
+	}
+
 	callCount := 0
+	var mu sync.Mutex
 	d.streamCmd = func(_ context.Context, _ string, _ []string, onLine func(string)) error {
+		mu.Lock()
 		callCount++
-		if callCount == 1 {
+		c := callCount
+		mu.Unlock()
+		if c == 1 {
 			return errors.New("network timeout")
 		}
 		onLine("YTD_PROGRESS|finished|100.0%|5MiB|5MiB|2MiB/s|00:00")
 		return nil
 	}
 
-	var progressClipIdx []int
+	var progressEvents []struct {
+		idx    int
+		status string
+	}
 	results, err := d.DownloadClips(context.Background(), ClipDownloadOptions{
 		URL:            "https://youtu.be/v1",
 		Duration:       100,
 		PaddingSeconds: 2,
+		MaxConcurrency: 1,
 		Clips: []ClipSpec{
 			{Start: "00:50", End: "00:40", Name: "bad-range"},
 			{Start: "00:05", End: "00:15", Name: "fails-download"},
 			{Start: "00:20", End: "00:30", Name: "succeeds", AudioOnly: true, AudioFormat: "mp3"},
 		},
-		OnProgress: func(clipIndex int, _ Progress) {
-			progressClipIdx = append(progressClipIdx, clipIndex)
+		OnProgress: func(clipIndex int, p Progress) {
+			mu.Lock()
+			progressEvents = append(progressEvents, struct {
+				idx    int
+				status string
+			}{clipIndex, p.Status})
+			mu.Unlock()
 		},
 	})
 	if err != nil {
@@ -211,8 +232,175 @@ func TestDownloadClipsBatchResilience(t *testing.T) {
 	if results[2].Err != nil {
 		t.Fatalf("expected clip 2 to succeed, got %v", results[2].Err)
 	}
-	if len(progressClipIdx) != 1 || progressClipIdx[0] != 2 {
-		t.Fatalf("expected progress callback for clip index 2, got %v", progressClipIdx)
+	if len(progressEvents) != 4 || progressEvents[0].idx != 1 || progressEvents[3].idx != 2 || progressEvents[3].status != "finished" {
+		t.Fatalf("unexpected progress events: %+v", progressEvents)
+	}
+}
+
+func TestParseFFmpegProgressLine(t *testing.T) {
+	line := "frame=  120 fps= 60 q=-1.0 size=    1024kB time=00:00:05.00 bitrate=1677.7kbits/s speed=2.50x"
+	p, ok := parseClipProgressLine(line, 20.0)
+	if !ok {
+		t.Fatal("expected ffmpeg progress line to parse")
+	}
+	if p.Status != "downloading" || p.Percent != 25.0 || p.Speed != "2.50x" {
+		t.Fatalf("unexpected parsed progress: %+v", p)
+	}
+
+	if _, ok := parseClipProgressLine("frame=1 time=N/A speed=N/A", 20.0); ok {
+		t.Fatal("expected time=N/A to be ignored")
+	}
+}
+
+func TestScanLinesWithCarriageReturn(t *testing.T) {
+	var lines []string
+	scanLines(strings.NewReader("line1\rline2\r\nline3\n"), func(l string) {
+		lines = append(lines, l)
+	})
+	if len(lines) != 3 || lines[0] != "line1" || lines[1] != "line2" || lines[2] != "line3" {
+		t.Fatalf("unexpected scanned lines: %v", lines)
+	}
+}
+
+func TestDownloadClipsResolveOnceAndBoundedParallelism(t *testing.T) {
+	d := New("yt-dlp.exe", `C:\bin\ffmpeg.exe`)
+
+	var resolveCalls atomic.Int32
+	d.runCmd = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		resolveCalls.Add(1)
+		if name != "yt-dlp.exe" {
+			t.Fatalf("expected yt-dlp.exe for resolve, got %q", name)
+		}
+		assertContainsFlag(t, args, "-g")
+		return []byte("My: Cool Video?\nhttps://cdn.example/video.mp4\nhttps://cdn.example/audio.m4a\n"), nil
+	}
+
+	var active atomic.Int32
+	var maxObserved atomic.Int32
+	var mu sync.Mutex
+	var invokedBins []string
+
+	d.streamCmd = func(_ context.Context, name string, args []string, _ func(string)) error {
+		cur := active.Add(1)
+		for {
+			prev := maxObserved.Load()
+			if cur <= prev || maxObserved.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+		active.Add(-1)
+
+		mu.Lock()
+		invokedBins = append(invokedBins, name)
+		mu.Unlock()
+		assertContainsFlag(t, args, "-c")
+		return nil
+	}
+
+	results, err := d.DownloadClips(context.Background(), ClipDownloadOptions{
+		URL:            "https://youtu.be/abc",
+		OutputDir:      filepath.Join("C:", "Out"),
+		MaxConcurrency: 2,
+		Clips: []ClipSpec{
+			{Start: "00:10", End: "00:20"},
+			{Start: "00:30", End: "00:40"},
+			{Start: "00:50", End: "01:00"},
+			{Start: "01:10", End: "01:20", Name: "custom"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resolveCalls.Load() != 1 {
+		t.Fatalf("expected resolve-once (1 runCmd call), got %d", resolveCalls.Load())
+	}
+	if maxObserved.Load() > 2 || maxObserved.Load() < 2 {
+		t.Fatalf("expected max concurrency 2, observed %d", maxObserved.Load())
+	}
+	for i, b := range invokedBins {
+		if b != `C:\bin\ffmpeg.exe` {
+			t.Fatalf("clip %d expected direct ffmpeg.exe, got %q", i, b)
+		}
+	}
+	wantFirst := filepath.Join("C:", "Out", "My- Cool Video- [00-00-10 to 00-00-20].mp4")
+	if results[0].OutputPath != wantFirst {
+		t.Fatalf("expected sanitized auto filename %q, got %q", wantFirst, results[0].OutputPath)
+	}
+	wantCustom := filepath.Join("C:", "Out", "custom.mp4")
+	if results[3].OutputPath != wantCustom {
+		t.Fatalf("expected custom filename %q, got %q", wantCustom, results[3].OutputPath)
+	}
+}
+
+func TestDownloadClipsCancelSingleClip(t *testing.T) {
+	d := New("yt-dlp.exe", `C:\bin\ffmpeg.exe`)
+	d.runCmd = func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+		return nil, errors.New("fallback")
+	}
+
+	c0Ctx, c0Cancel := context.WithCancel(context.Background())
+	defer c0Cancel()
+
+	d.streamCmd = func(ctx context.Context, _ string, _ []string, _ func(string)) error {
+		if ctx == c0Ctx {
+			c0Cancel()
+			return ctx.Err()
+		}
+		return nil
+	}
+
+	results, err := d.DownloadClips(context.Background(), ClipDownloadOptions{
+		URL:            "https://youtu.be/abc",
+		MaxConcurrency: 2,
+		Clips: []ClipSpec{
+			{Start: "00:10", End: "00:20", Name: "stopped-clip"},
+			{Start: "00:30", End: "00:40", Name: "kept-clip"},
+		},
+		ClipContext: func(idx int) context.Context {
+			if idx == 0 {
+				return c0Ctx
+			}
+			return context.Background()
+		},
+	})
+	if err != nil {
+		t.Fatalf("expected batch to complete without top-level error, got %v", err)
+	}
+	if !errors.Is(results[0].Err, context.Canceled) {
+		t.Fatalf("expected clip 0 to have context.Canceled, got %v", results[0].Err)
+	}
+	if results[1].Err != nil {
+		t.Fatalf("expected clip 1 to succeed, got %v", results[1].Err)
+	}
+}
+
+func TestDownloadClipsRejectsDuplicateRanges(t *testing.T) {
+	d := New("yt-dlp.exe", `C:\bin\ffmpeg.exe`)
+	d.runCmd = func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+		return nil, errors.New("fallback")
+	}
+	var calls atomic.Int32
+	d.streamCmd = func(_ context.Context, _ string, _ []string, _ func(string)) error {
+		calls.Add(1)
+		return nil
+	}
+
+	results, err := d.DownloadClips(context.Background(), ClipDownloadOptions{
+		URL: "https://youtu.be/abc",
+		Clips: []ClipSpec{
+			{Start: "00:10", End: "00:20"},
+			{Start: "0:10", End: "00:00:20"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected only 1 streamCmd call (duplicate skipped), got %d", calls.Load())
+	}
+	if results[0].Err != nil || results[1].Err == nil {
+		t.Fatalf("expected clip 0 to succeed and clip 1 to fail as duplicate, got %+v", results)
 	}
 }
 

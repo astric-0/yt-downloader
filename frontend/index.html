@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT Downloader</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">YTD</div>
+        <div>
+          <h1>YT Downloader</h1>
+          <p class="subtitle">Creator Clip Studio</p>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Main navigation">
+        <button class="nav-btn active" data-view="full-video" type="button">
+          <span class="nav-icon">&#9654;</span>
+          <span>Full Video</span>
+        </button>
+        <button class="nav-btn" data-view="multi-clip" type="button">
+          <span class="nav-icon">&#9986;</span>
+          <span>Multi-Clip</span>
+        </button>
+        <button class="nav-btn" data-view="settings" type="button">
+          <span class="nav-icon">&#9881;</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="folder-card">
+          <div class="folder-label">Save Folder</div>
+          <div id="sidebar-folder-path" class="folder-path" title="">Loading...</div>
+          <button id="sidebar-browse-btn" class="btn btn-secondary btn-sm" type="button">Change Folder</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- Startup Dependency Status Banner -->
+      <section id="deps-banner" class="deps-banner checking" aria-live="polite">
+        <div class="deps-banner-main">
+          <strong id="deps-banner-title">Checking dependencies...</strong>
+          <div id="deps-banner-details" class="deps-details"></div>
+        </div>
+        <button id="recheck-deps-btn" class="btn btn-secondary btn-sm" type="button">Re-check</button>
+      </section>
+
+      <!-- Shared Video URL & Metadata Bar -->
+      <section id="video-source-card" class="card">
+        <div class="card-header">
+          <h2>1. Video Source</h2>
+          <span class="hint">Paste any YouTube video or livestream URL</span>
+        </div>
+        <div class="url-row">
+          <input
+            id="video-url-input"
+            type="url"
+            placeholder="https://www.youtube.com/watch?v=..."
+            autocomplete="off"
+          />
+          <button id="fetch-info-btn" class="btn btn-primary" type="button">Fetch Info</button>
+          <button id="reset-video-btn" class="btn btn-secondary" type="button" title="Clear URL, metadata, and download status">New Video</button>
+        </div>
+
+        <div id="video-info-error" class="inline-error hidden"></div>
+
+        <div id="video-info-card" class="video-meta hidden">
+          <div class="video-meta-title" id="meta-title"></div>
+          <div class="video-meta-grid">
+            <span><strong>Channel:</strong> <span id="meta-channel">-</span></span>
+            <span><strong>Duration:</strong> <span id="meta-duration">-</span></span>
+            <span><strong>Uploaded:</strong> <span id="meta-date">-</span></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- View: Full Video -->
+      <section id="view-full-video" class="view active">
+        <div class="card">
+          <div class="card-header">
+            <h2>2. Full Video Options</h2>
+            <span class="hint">Downloads editing-friendly MP4 (H.264 + AAC) by default</span>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group full-span">
+              <label for="full-name-input">Custom Filename (optional)</label>
+              <div class="input-with-action">
+                <input
+                  id="full-name-input"
+                  type="text"
+                  placeholder="Leave blank for default: %(title)s [%(id)s].mp4"
+                />
+                <button id="use-title-full-btn" class="btn btn-secondary btn-sm" type="button">Use Video Title</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="full-quality-select">Max Quality</label>
+              <select id="full-quality-select">
+                <option value="0">Best Available</option>
+                <option value="2160">4K (2160p)</option>
+                <option value="1440">1440p</option>
+                <option value="1080" selected>1080p</option>
+                <option value="720">720p</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="full-format-select">Container Format</label>
+              <select id="full-format-select">
+                <option value="mp4" selected>MP4 (Recommended)</option>
+                <option value="mkv">MKV</option>
+                <option value="webm">WebM</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <button id="download-full-btn" class="btn btn-primary" type="button">Download Full Video</button>
+            <button id="cancel-full-btn" class="btn btn-danger hidden" type="button">Stop Download</button>
+          </div>
+
+          <div id="full-progress-box" class="progress-box hidden">
+            <div class="progress-header">
+              <span id="full-progress-status">Starting...</span>
+              <span id="full-progress-pct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="full-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <div id="full-progress-meta" class="progress-meta"></div>
+          </div>
+
+          <div id="full-result-banner" class="result-banner hidden"></div>
+        </div>
+      </section>
+
+      <!-- View: Multi-Clip -->
+      <section id="view-multi-clip" class="view">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>2. Clip List</h2>
+              <span class="hint">Add timestamp ranges (MM:SS or HH:MM:SS). Leave name blank for automatic naming.</span>
+            </div>
+            <button id="add-clip-btn" class="btn btn-secondary" type="button">+ Add Clip</button>
+          </div>
+
+          <div id="clip-list" class="clip-list"></div>
+
+          <div class="quick-options-bar">
+            <label class="checkbox-label">
+              <input id="clip-audio-only" type="checkbox" />
+              <span>Audio-only</span>
+            </label>
+            <label class="inline-field">
+              <span>Audio Format</span>
+              <select id="clip-audio-format">
+                <option value="wav" selected>WAV (Editing)</option>
+                <option value="mp3">MP3</option>
+              </select>
+            </label>
+            <label class="inline-field">
+              <span>Padding (sec)</span>
+              <input id="clip-padding" type="number" min="0" max="60" step="0.5" value="0" />
+            </label>
+            <label class="checkbox-label" title="Uses --force-keyframes-at-cuts for exact cut points (slower)">
+              <input id="clip-force-keyframes" type="checkbox" />
+              <span>Exact Cuts (Force Keyframes)</span>
+            </label>
+          </div>
+
+          <div class="action-row">
+            <button id="download-clips-btn" class="btn btn-primary" type="button">Download Clips</button>
+            <button id="cancel-clips-btn" class="btn btn-danger hidden" type="button">Stop All</button>
+          </div>
+
+          <div id="clips-summary-box" class="summary-box hidden"></div>
+        </div>
+      </section>
+
+      <!-- View: Settings -->
+      <section id="view-settings" class="view">
+        <div class="card">
+          <div class="card-header">
+            <h2>Settings</h2>
+            <span class="hint">Default options for downloads and clip extraction</span>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group full-span">
+              <label for="settings-folder-input">Default Download Folder</label>
+              <div class="input-with-action">
+                <input id="settings-folder-input" type="text" readonly />
+                <button id="settings-browse-btn" class="btn btn-secondary" type="button">Browse...</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="settings-quality-select">Default Max Quality</label>
+              <select id="settings-quality-select">
+                <option value="0">Best Available</option>
+                <option value="2160">4K (2160p)</option>
+                <option value="1440">1440p</option>
+                <option value="1080" selected>1080p</option>
+                <option value="720">720p</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="settings-format-select">Default Video Container</label>
+              <select id="settings-format-select">
+                <option value="mp4" selected>MP4</option>
+                <option value="mkv">MKV</option>
+                <option value="webm">WebM</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="settings-padding-input">Default Clip Padding (seconds)</label>
+              <input id="settings-padding-input" type="number" min="0" max="60" step="0.5" value="0" />
+              <span class="field-help">Adds pre/post buffer around each clip (e.g. 2s).</span>
+            </div>
+
+            <div class="form-group">
+              <label for="settings-audio-format-select">Default Audio-Only Format</label>
+              <select id="settings-audio-format-select">
+                <option value="wav" selected>WAV (Uncompressed for editing)</option>
+                <option value="mp3">MP3</option>
+              </select>
+            </div>
+
+            <div class="form-group full-span">
+              <label class="checkbox-label">
+                <input id="settings-audio-only" type="checkbox" />
+                <span>Enable Audio-Only mode by default for Multi-Clip</span>
+              </label>
+            </div>
+
+            <div class="form-group full-span">
+              <label class="checkbox-label">
+                <input id="settings-force-keyframes" type="checkbox" />
+                <span>Force keyframes at cuts (frame-accurate cuts, slower than stream-copy)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Dependencies</h2>
+            <button id="settings-recheck-btn" class="btn btn-secondary btn-sm" type="button">Re-check</button>
+          </div>
+          <div id="settings-deps-list" class="deps-settings-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Overwrite Confirmation Modal -->
+  <div id="conflict-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="conflict-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="conflict-modal-title">File Already Exists</h3>
+      </div>
+      <p id="conflict-modal-desc" class="modal-desc"></p>
+      <div id="conflict-modal-list" class="conflict-list hidden"></div>
+      <div class="modal-actions">
+        <button id="conflict-cancel-btn" class="btn btn-secondary" type="button">Cancel</button>
+        <button id="conflict-replace-all-btn" class="btn btn-danger hidden" type="button">Replace All</button>
+        <button id="conflict-confirm-btn" class="btn btn-primary" type="button">Replace File</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

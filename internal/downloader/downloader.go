@@ -142,8 +142,49 @@ func (d *Downloader) buildDownloadArgs(opts DownloadOptions) []string {
 	if d.ffmpegPath != "" {
 		args = append(args, "--ffmpeg-location", d.ffmpegPath)
 	}
+	if opts.ForceOverwrite {
+		args = append(args, "--force-overwrites")
+	}
 	args = append(args, opts.ExtraArgs...)
 	return append(args, opts.URL)
+}
+
+// ResolveOutputPath asks yt-dlp for the exact destination path it will write.
+func (d *Downloader) ResolveOutputPath(ctx context.Context, opts DownloadOptions) (string, error) {
+	if strings.TrimSpace(opts.URL) == "" {
+		return "", errors.New("video URL is required")
+	}
+	args := append(d.buildDownloadArgs(opts), "--get-filename")
+	out, err := d.runCmd(ctx, d.ytdlpPath, args...)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed, nil
+		}
+	}
+	return "", errors.New("empty filename from yt-dlp")
+}
+
+// ResolveFullVideoOutputPath returns the expected destination path for a full-video download.
+func ResolveFullVideoOutputPath(opts DownloadOptions, videoTitle, videoID string) string {
+	outputDir := opts.OutputDir
+	if outputDir == "" {
+		outputDir = "."
+	}
+	mergeFmt := opts.MergeFormat
+	if mergeFmt == "" {
+		mergeFmt = DefaultMergeFormat
+	}
+	if strings.TrimSpace(opts.Name) != "" {
+		return filepath.Join(outputDir, SanitizeFilename(opts.Name)+"."+mergeFmt)
+	}
+	title := SanitizeFilename(videoTitle)
+	if videoID != "" {
+		return filepath.Join(outputDir, fmt.Sprintf("%s [%s].%s", title, videoID, mergeFmt))
+	}
+	return filepath.Join(outputDir, title+"."+mergeFmt)
 }
 
 func editingFormatSelector(maxHeight int) string {
@@ -181,6 +222,8 @@ func parseProgressLine(line string) (Progress, bool) {
 func defaultRunCmd(ctx context.Context, name string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
+	hideWindow(cmd)
+	configureCmdCancel(cmd)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -195,27 +238,62 @@ func defaultRunCmd(ctx context.Context, name string, args ...string) ([]byte, er
 
 func defaultStreamCmd(ctx context.Context, name string, args []string, onLine func(string)) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	hideWindow(cmd)
+	configureCmdCancel(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
 
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 
+	var stderrBuf bytes.Buffer
+	var stderrMu sync.Mutex
+	var lastStdout []string
+	var stdoutMu sync.Mutex
 	var wg sync.WaitGroup
-	wg.Add(1)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		scanLines(stdout, onLine)
+		scanLines(stdout, func(line string) {
+			if !strings.HasPrefix(line, progressPrefix) && strings.TrimSpace(line) != "" {
+				stdoutMu.Lock()
+				lastStdout = append(lastStdout, line)
+				if len(lastStdout) > 5 {
+					lastStdout = lastStdout[len(lastStdout)-5:]
+				}
+				stdoutMu.Unlock()
+			}
+			if onLine != nil {
+				onLine(line)
+			}
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		scanLines(stderr, func(line string) {
+			stderrMu.Lock()
+			stderrBuf.WriteString(line)
+			stderrBuf.WriteByte('\n')
+			stderrMu.Unlock()
+			if onLine != nil {
+				onLine(line)
+			}
+		})
 	}()
 
 	wg.Wait()
 	if err := cmd.Wait(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(stderrBuf.String())
+		if msg == "" {
+			msg = strings.TrimSpace(strings.Join(lastStdout, " | "))
+		}
 		if msg != "" {
 			return fmt.Errorf("%w: %s", err, msg)
 		}
@@ -226,9 +304,29 @@ func defaultStreamCmd(ctx context.Context, name string, args []string, onLine fu
 
 func scanLines(r io.Reader, onLine func(string)) {
 	scanner := bufio.NewScanner(r)
+	scanner.Split(splitLinesOrCR)
 	for scanner.Scan() {
 		if onLine != nil {
 			onLine(scanner.Text())
 		}
 	}
+}
+
+func splitLinesOrCR(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if atEOF && len(data) == 0 {
+		return 0, nil, nil
+	}
+	for i, b := range data {
+		if b == '\n' || b == '\r' {
+			adv := i + 1
+			if b == '\r' && i+1 < len(data) && data[i+1] == '\n' {
+				adv = i + 2
+			}
+			return adv, data[:i], nil
+		}
+	}
+	if atEOF {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
 }

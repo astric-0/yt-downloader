@@ -94,7 +94,9 @@ func defaultEnv() checkEnv {
 		stat:     os.Stat,
 		lookPath: exec.LookPath,
 		runCmd: func(path string, args ...string) (string, error) {
-			out, err := exec.Command(path, args...).CombinedOutput()
+			cmd := exec.Command(path, args...)
+			hideWindow(cmd)
+			out, err := cmd.CombinedOutput()
 			return string(out), err
 		},
 	}
