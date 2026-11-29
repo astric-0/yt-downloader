@@ -125,7 +125,11 @@ func (d *Downloader) buildDownloadArgs(opts DownloadOptions) []string {
 	}
 	format := opts.Format
 	if format == "" {
-		format = editingFormatSelector(opts.MaxHeight)
+		if opts.AudioOnly {
+			format = "bestaudio/best"
+		} else {
+			format = editingFormatSelector(opts.MaxHeight)
+		}
 	}
 
 	args := []string{
@@ -136,9 +140,17 @@ func (d *Downloader) buildDownloadArgs(opts DownloadOptions) []string {
 		"--progress",
 		"--progress-template", progressTemplate,
 		"-f", format,
-		"--merge-output-format", mergeFmt,
-		"-o", filepath.Join(outputDir, tmpl),
 	}
+	if opts.AudioOnly {
+		audioFmt := opts.AudioFormat
+		if audioFmt == "" {
+			audioFmt = DefaultAudioFormat
+		}
+		args = append(args, "-x", "--audio-format", audioFmt)
+	} else {
+		args = append(args, "--merge-output-format", mergeFmt)
+	}
+	args = append(args, "-o", filepath.Join(outputDir, tmpl))
 	if d.ffmpegPath != "" {
 		args = append(args, "--ffmpeg-location", d.ffmpegPath)
 	}
@@ -173,18 +185,23 @@ func ResolveFullVideoOutputPath(opts DownloadOptions, videoTitle, videoID string
 	if outputDir == "" {
 		outputDir = "."
 	}
-	mergeFmt := opts.MergeFormat
-	if mergeFmt == "" {
-		mergeFmt = DefaultMergeFormat
+	ext := opts.MergeFormat
+	if opts.AudioOnly {
+		ext = opts.AudioFormat
+		if ext == "" {
+			ext = DefaultAudioFormat
+		}
+	} else if ext == "" {
+		ext = DefaultMergeFormat
 	}
 	if strings.TrimSpace(opts.Name) != "" {
-		return filepath.Join(outputDir, SanitizeFilename(opts.Name)+"."+mergeFmt)
+		return filepath.Join(outputDir, SanitizeFilename(opts.Name)+"."+ext)
 	}
 	title := SanitizeFilename(videoTitle)
 	if videoID != "" {
-		return filepath.Join(outputDir, fmt.Sprintf("%s [%s].%s", title, videoID, mergeFmt))
+		return filepath.Join(outputDir, fmt.Sprintf("%s [%s].%s", title, videoID, ext))
 	}
-	return filepath.Join(outputDir, title+"."+mergeFmt)
+	return filepath.Join(outputDir, title+"."+ext)
 }
 
 func editingFormatSelector(maxHeight int) string {
