@@ -49,6 +49,8 @@ type FullVideoRequest struct {
 	VideoID        string `json:"videoId"`
 	MaxHeight      int    `json:"maxHeight"`
 	MergeFormat    string `json:"mergeFormat"`
+	AudioOnly      bool   `json:"audioOnly"`
+	AudioFormat    string `json:"audioFormat"`
 	ForceOverwrite bool   `json:"forceOverwrite"`
 }
 
@@ -261,6 +263,8 @@ func (a *App) CheckFullVideoConflict(req FullVideoRequest) (ConflictInfo, error)
 		Name:        req.Name,
 		MaxHeight:   req.MaxHeight,
 		MergeFormat: req.MergeFormat,
+		AudioOnly:   req.AudioOnly,
+		AudioFormat: req.AudioFormat,
 	}
 
 	var targetPath string
@@ -352,6 +356,8 @@ func (a *App) DownloadFullVideo(req FullVideoRequest) error {
 		Name:           req.Name,
 		MaxHeight:      req.MaxHeight,
 		MergeFormat:    req.MergeFormat,
+		AudioOnly:      req.AudioOnly,
+		AudioFormat:    req.AudioFormat,
 		ForceOverwrite: req.ForceOverwrite,
 		OnProgress: func(p downloader.Progress) {
 			a.emitEvent("download:progress", p)

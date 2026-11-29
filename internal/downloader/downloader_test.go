@@ -87,6 +87,25 @@ func TestBuildDownloadArgsCustomOptions(t *testing.T) {
 	}
 }
 
+func TestBuildDownloadArgsAudioOnly(t *testing.T) {
+	d := New("yt-dlp", "")
+	got := d.buildDownloadArgs(DownloadOptions{
+		URL:         "https://youtu.be/xyz",
+		OutputDir:   "out",
+		AudioOnly:   true,
+		AudioFormat: "mp3",
+	})
+
+	assertContainsPair(t, got, "-f", "bestaudio/best")
+	assertContainsPair(t, got, "--audio-format", "mp3")
+	if valueAfter(got, "--merge-output-format") != "" {
+		t.Fatalf("did not expect --merge-output-format for audio-only download: %v", got)
+	}
+	if p := ResolveFullVideoOutputPath(DownloadOptions{OutputDir: "out", AudioOnly: true, AudioFormat: "mp3"}, "My Video", "xyz"); p != filepath.Join("out", "My Video [xyz].mp3") {
+		t.Fatalf("unexpected audio-only output path: %q", p)
+	}
+}
+
 func TestParseMetadata(t *testing.T) {
 	raw := []byte(`{
 		"id": "abc123",

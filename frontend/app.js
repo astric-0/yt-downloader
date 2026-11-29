@@ -1,15 +1,13 @@
 const appAPI = () => window.go && window.go.app && window.go.app.App;
 
 const state = {
-  view: "full-video",
+  view: "download",
   outputDir: "",
   videoInfo: null,
   isDownloading: false,
   userCancelled: false,
   clipStoppedAny: false,
-  clips: [
-    { start: "00:00", end: "00:30", name: "", validation: null, showProgress: false, isActive: false, progressPct: 0, progressText: "" },
-  ],
+  clips: [],
 };
 
 // --- Initialization ---
@@ -19,6 +17,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   subscribeRuntimeEvents();
   await initAppData();
   renderClips();
+  updateOptionStates();
 });
 
 async function initAppData() {
@@ -78,25 +77,25 @@ function bindEvents() {
     }
   });
 
-  document.getElementById("download-full-btn").addEventListener("click", startFullDownload);
-  document.getElementById("cancel-full-btn").addEventListener("click", cancelActiveDownload);
+  document.getElementById("download-btn").addEventListener("click", startDownload);
+  document.getElementById("cancel-btn").addEventListener("click", cancelActiveDownload);
 
   document.getElementById("add-clip-btn").addEventListener("click", () => {
     state.clips.push({ start: "", end: "", name: "", validation: null, showProgress: false, isActive: false, progressPct: 0, progressText: "" });
     renderClips();
   });
-  document.getElementById("download-clips-btn").addEventListener("click", startClipDownload);
-  document.getElementById("cancel-clips-btn").addEventListener("click", cancelActiveDownload);
+
+  document.getElementById("opt-audio-only").addEventListener("change", updateOptionStates);
 
   syncSettingsPairs();
 }
 
 function syncSettingsPairs() {
   const pairs = [
-    ["full-quality-select", "settings-quality-select", "value"],
-    ["full-format-select", "settings-format-select", "value"],
-    ["clip-audio-only", "settings-audio-only", "checked"],
-    ["clip-audio-format", "settings-audio-format-select", "value"],
+    ["opt-quality-select", "settings-quality-select", "value"],
+    ["opt-format-select", "settings-format-select", "value"],
+    ["opt-audio-only", "settings-audio-only", "checked"],
+    ["opt-audio-format", "settings-audio-format-select", "value"],
     ["clip-padding", "settings-padding-input", "value"],
     ["clip-force-keyframes", "settings-force-keyframes", "checked"],
   ];
@@ -104,9 +103,45 @@ function syncSettingsPairs() {
   pairs.forEach(([aId, bId, prop]) => {
     const a = document.getElementById(aId);
     const b = document.getElementById(bId);
-    a.addEventListener("change", () => { b[prop] = a[prop]; });
-    b.addEventListener("change", () => { a[prop] = b[prop]; });
+    a.addEventListener("change", () => {
+      b[prop] = a[prop];
+      updateOptionStates();
+    });
+    b.addEventListener("change", () => {
+      a[prop] = b[prop];
+      updateOptionStates();
+    });
   });
+}
+
+function updateOptionStates() {
+  const audioOnly = document.getElementById("opt-audio-only").checked;
+  document.getElementById("opt-audio-format").disabled = !audioOnly;
+  document.getElementById("opt-quality-select").disabled = audioOnly;
+  document.getElementById("opt-format-select").disabled = audioOnly;
+  updateDownloadButtonLabel();
+}
+
+function updateDownloadButtonLabel() {
+  const btn = document.getElementById("download-btn");
+  if (!btn) return;
+  const count = state.clips.filter((c) => !c.removed).length;
+  const audioOnly = document.getElementById("opt-audio-only").checked;
+  if (count === 0) {
+    btn.textContent = audioOnly ? "Download Full Audio" : "Download Full Video";
+  } else if (count === 1) {
+    btn.textContent = "Download 1 Clip";
+  } else {
+    btn.textContent = `Download ${count} Clips`;
+  }
+}
+
+function startDownload() {
+  const activeClips = state.clips.filter((c) => !c.removed);
+  if (activeClips.length === 0) {
+    return startFullDownload();
+  }
+  return startClipDownload();
 }
 
 function subscribeRuntimeEvents() {
@@ -169,9 +204,7 @@ async function refreshDependencies() {
   try {
     const status = await api.CheckDependencies();
     if (status.allAvailable) {
-      banner.className = "deps-banner ok";
-      title.textContent = "Ready to download";
-      details.textContent = `yt-dlp ${status.ytdlp.version}  •  ffmpeg ${status.ffmpeg.version}`;
+      banner.className = "deps-banner ok hidden";
     } else {
       banner.className = "deps-banner warn";
       title.textContent = "Missing required dependencies";
@@ -256,6 +289,7 @@ async function startFullDownload() {
   const url = document.getElementById("video-url-input").value.trim();
   const resultEl = document.getElementById("full-result-banner");
   resultEl.classList.add("hidden");
+  document.getElementById("clips-summary-box").classList.add("hidden");
 
   if (!url || !isValidHttpUrl(url)) {
     showBanner(resultEl, "error", "Please enter a valid video URL above (starting with http:// or https://).");
@@ -268,8 +302,10 @@ async function startFullDownload() {
     name: document.getElementById("full-name-input").value.trim(),
     videoTitle: state.videoInfo?.title || "",
     videoId: state.videoInfo?.id || "",
-    maxHeight: Number(document.getElementById("full-quality-select").value) || 0,
-    mergeFormat: document.getElementById("full-format-select").value,
+    maxHeight: Number(document.getElementById("opt-quality-select").value) || 0,
+    mergeFormat: document.getElementById("opt-format-select").value,
+    audioOnly: document.getElementById("opt-audio-only").checked,
+    audioFormat: document.getElementById("opt-audio-format").value,
     forceOverwrite: false,
   };
 
@@ -317,6 +353,11 @@ function renderClips() {
   const list = document.getElementById("clip-list");
   list.innerHTML = "";
 
+  const activeCount = state.clips.filter((c) => !c.removed).length;
+  document.getElementById("clip-specific-options").classList.toggle("hidden", activeCount === 0);
+  document.getElementById("full-name-group").classList.toggle("hidden", activeCount > 0);
+  updateDownloadButtonLabel();
+
   state.clips.forEach((clip, idx) => {
     if (clip.removed) return;
     const row = document.createElement("div");
@@ -338,7 +379,7 @@ function renderClips() {
         <input type="text" data-field="name" value="${escapeHtml(clip.name)}" placeholder="Optional clip name (blank = auto)" />
         <button class="btn btn-secondary btn-sm" data-action="prefill" type="button" title="Pre-fill from video title">Title</button>
         <button class="btn btn-danger btn-sm ${clip.isActive ? "" : "hidden"}" data-action="stop" data-clip-stop="${idx}" type="button">Stop</button>
-        <button class="btn btn-danger btn-sm ${clip.isActive ? "hidden" : ""}" data-action="remove" type="button" ${state.clips.length === 1 || state.isDownloading ? "disabled" : ""}>Remove</button>
+        <button class="btn btn-danger btn-sm ${clip.isActive ? "hidden" : ""}" data-action="remove" type="button" ${state.isDownloading ? "disabled" : ""}>Remove</button>
       </div>
       <div class="clip-row-status">
         <span data-clip-validation="${idx}">${validationHtml}</span>
@@ -472,6 +513,8 @@ async function startClipDownload() {
   const url = document.getElementById("video-url-input").value.trim();
   const summaryBox = document.getElementById("clips-summary-box");
   summaryBox.classList.add("hidden");
+  document.getElementById("full-result-banner").classList.add("hidden");
+  resetFullProgressUI();
 
   if (!url || !isValidHttpUrl(url)) {
     summaryBox.innerHTML = `<span class="clip-invalid">Please enter a valid video URL above (starting with http:// or https://).</span>`;
@@ -504,13 +547,13 @@ async function startClipDownload() {
     url,
     outputDir: state.outputDir,
     title: state.videoInfo?.title || "",
-    maxHeight: Number(document.getElementById("full-quality-select").value) || 0,
-    mergeFormat: document.getElementById("full-format-select").value,
+    maxHeight: Number(document.getElementById("opt-quality-select").value) || 0,
+    mergeFormat: document.getElementById("opt-format-select").value,
     duration: state.videoInfo?.duration || 0,
     paddingSeconds: Number(document.getElementById("clip-padding").value) || 0,
     forceKeyframes: document.getElementById("clip-force-keyframes").checked,
-    audioOnly: document.getElementById("clip-audio-only").checked,
-    audioFormat: document.getElementById("clip-audio-format").value,
+    audioOnly: document.getElementById("opt-audio-only").checked,
+    audioFormat: document.getElementById("opt-audio-format").value,
     forceOverwrite: false,
     clips: state.clips.map((c) => ({ start: c.start, end: c.end, name: c.name, skip: false })),
   };
@@ -571,9 +614,6 @@ async function startClipDownload() {
       }
     });
     state.clips = state.clips.filter((c) => !c.removed);
-    if (state.clips.length === 0) {
-      state.clips.push({ start: "", end: "", name: "", validation: null, showProgress: false, isActive: false, progressPct: 0, progressText: "" });
-    }
     renderClips();
 
     summaryBox.innerHTML = `
@@ -595,9 +635,6 @@ async function startClipDownload() {
   } catch (err) {
     state.clips.forEach((c) => { c.isActive = false; });
     state.clips = state.clips.filter((c) => !c.removed);
-    if (state.clips.length === 0) {
-      state.clips.push({ start: "", end: "", name: "", validation: null, showProgress: false, isActive: false, progressPct: 0, progressText: "" });
-    }
     renderClips();
     if (state.userCancelled) {
       summaryBox.innerHTML = `<span class="clip-invalid">Download stopped by user.</span>`;
@@ -617,13 +654,11 @@ async function startClipDownload() {
 async function cancelActiveDownload() {
   const api = appAPI();
   state.userCancelled = true;
-  ["cancel-full-btn", "cancel-clips-btn"].forEach((id) => {
-    const btn = document.getElementById(id);
-    if (btn && !btn.classList.contains("hidden")) {
-      btn.disabled = true;
-      btn.textContent = "Stopping...";
-    }
-  });
+  const btn = document.getElementById("cancel-btn");
+  if (btn && !btn.classList.contains("hidden")) {
+    btn.disabled = true;
+    btn.textContent = "Stopping...";
+  }
   if (api) await api.CancelDownloads();
 }
 
@@ -710,9 +745,7 @@ function resetForNewVideo() {
   document.getElementById("full-result-banner").classList.add("hidden");
   resetFullProgressUI();
 
-  state.clips = [
-    { start: "00:00", end: "00:30", name: "", validation: null, showProgress: false, isActive: false, progressPct: 0, progressText: "" },
-  ];
+  state.clips = [];
   document.getElementById("clips-summary-box").classList.add("hidden");
   renderClips();
 }
@@ -727,19 +760,12 @@ function resetFullProgressUI() {
 
 function setDownloading(active, mode) {
   state.isDownloading = active;
-  if (mode === "full") {
-    document.getElementById("download-full-btn").disabled = active;
-    const btn = document.getElementById("cancel-full-btn");
-    btn.classList.toggle("hidden", !active);
-    btn.disabled = false;
-    btn.textContent = "Stop Download";
-  } else {
-    document.getElementById("download-clips-btn").disabled = active;
-    const btn = document.getElementById("cancel-clips-btn");
-    btn.classList.toggle("hidden", !active);
-    btn.disabled = false;
-    btn.textContent = "Stop All";
-  }
+  document.getElementById("download-btn").disabled = active;
+  document.getElementById("add-clip-btn").disabled = active;
+  const btn = document.getElementById("cancel-btn");
+  btn.classList.toggle("hidden", !active);
+  btn.disabled = false;
+  btn.textContent = mode === "full" ? "Stop Download" : "Stop All";
 }
 
 // --- Conflict Alert Modal ---

@@ -18,13 +18,9 @@
       </div>
 
       <nav class="nav" aria-label="Main navigation">
-        <button class="nav-btn active" data-view="full-video" type="button">
+        <button class="nav-btn active" data-view="download" type="button">
           <span class="nav-icon">&#9654;</span>
-          <span>Full Video</span>
-        </button>
-        <button class="nav-btn" data-view="multi-clip" type="button">
-          <span class="nav-icon">&#9986;</span>
-          <span>Multi-Clip</span>
+          <span>Download</span>
         </button>
         <button class="nav-btn" data-view="settings" type="button">
           <span class="nav-icon">&#9881;</span>
@@ -42,8 +38,8 @@
     </aside>
 
     <main class="main-content">
-      <!-- Startup Dependency Status Banner -->
-      <section id="deps-banner" class="deps-banner checking" aria-live="polite">
+      <!-- Startup Dependency Status Banner (only shown if a dependency is missing or check fails) -->
+      <section id="deps-banner" class="deps-banner checking hidden" aria-live="polite">
         <div class="deps-banner-main">
           <strong id="deps-banner-title">Checking dependencies...</strong>
           <div id="deps-banner-details" class="deps-details"></div>
@@ -80,30 +76,32 @@
         </div>
       </section>
 
-      <!-- View: Full Video -->
-      <section id="view-full-video" class="view active">
+      <!-- View: Unified Download -->
+      <section id="view-download" class="view active">
         <div class="card">
           <div class="card-header">
-            <h2>2. Full Video Options</h2>
-            <span class="hint">Downloads editing-friendly MP4 (H.264 + AAC) by default</span>
+            <h2>2. Download Options</h2>
+            <span class="hint">Applies to both full-video and clip downloads</span>
+          </div>
+
+          <div class="quick-options-bar" style="margin-bottom: 14px;">
+            <label class="checkbox-label">
+              <input id="opt-audio-only" type="checkbox" />
+              <span>Audio-only</span>
+            </label>
+            <label class="inline-field">
+              <span>Audio Format</span>
+              <select id="opt-audio-format" disabled>
+                <option value="wav" selected>WAV (Editing)</option>
+                <option value="mp3">MP3</option>
+              </select>
+            </label>
           </div>
 
           <div class="form-grid">
-            <div class="form-group full-span">
-              <label for="full-name-input">Custom Filename (optional)</label>
-              <div class="input-with-action">
-                <input
-                  id="full-name-input"
-                  type="text"
-                  placeholder="Leave blank for default: %(title)s [%(id)s].mp4"
-                />
-                <button id="use-title-full-btn" class="btn btn-secondary btn-sm" type="button">Use Video Title</button>
-              </div>
-            </div>
-
             <div class="form-group">
-              <label for="full-quality-select">Max Quality</label>
-              <select id="full-quality-select">
+              <label for="opt-quality-select">Max Quality</label>
+              <select id="opt-quality-select">
                 <option value="0">Best Available</option>
                 <option value="2160">4K (2160p)</option>
                 <option value="1440">1440p</option>
@@ -113,18 +111,53 @@
             </div>
 
             <div class="form-group">
-              <label for="full-format-select">Container Format</label>
-              <select id="full-format-select">
+              <label for="opt-format-select">Container Format</label>
+              <select id="opt-format-select">
                 <option value="mp4" selected>MP4 (Recommended)</option>
                 <option value="mkv">MKV</option>
                 <option value="webm">WebM</option>
               </select>
             </div>
+
+            <div id="full-name-group" class="form-group full-span">
+              <label for="full-name-input">Custom Filename (optional)</label>
+              <div class="input-with-action">
+                <input
+                  id="full-name-input"
+                  type="text"
+                  placeholder="Leave blank for default: %(title)s [%(id)s].ext"
+                />
+                <button id="use-title-full-btn" class="btn btn-secondary btn-sm" type="button">Use Video Title</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>3. Clips (Optional)</h2>
+              <span class="hint">Leave empty to download the full video, or add timestamp ranges (MM:SS or HH:MM:SS).</span>
+            </div>
+            <button id="add-clip-btn" class="btn btn-secondary" type="button">+ Add Clip</button>
+          </div>
+
+          <div id="clip-list" class="clip-list"></div>
+
+          <div id="clip-specific-options" class="quick-options-bar hidden">
+            <label class="inline-field">
+              <span>Padding (sec)</span>
+              <input id="clip-padding" type="number" min="0" max="60" step="0.5" value="0" />
+            </label>
+            <label class="checkbox-label" title="Uses --force-keyframes-at-cuts for exact cut points (slower)">
+              <input id="clip-force-keyframes" type="checkbox" />
+              <span>Exact Cuts (Force Keyframes)</span>
+            </label>
           </div>
 
           <div class="action-row">
-            <button id="download-full-btn" class="btn btn-primary" type="button">Download Full Video</button>
-            <button id="cancel-full-btn" class="btn btn-danger hidden" type="button">Stop Download</button>
+            <button id="download-btn" class="btn btn-primary" type="button">Download Full Video</button>
+            <button id="cancel-btn" class="btn btn-danger hidden" type="button">Stop Download</button>
           </div>
 
           <div id="full-progress-box" class="progress-box hidden">
@@ -139,49 +172,6 @@
           </div>
 
           <div id="full-result-banner" class="result-banner hidden"></div>
-        </div>
-      </section>
-
-      <!-- View: Multi-Clip -->
-      <section id="view-multi-clip" class="view">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2>2. Clip List</h2>
-              <span class="hint">Add timestamp ranges (MM:SS or HH:MM:SS). Leave name blank for automatic naming.</span>
-            </div>
-            <button id="add-clip-btn" class="btn btn-secondary" type="button">+ Add Clip</button>
-          </div>
-
-          <div id="clip-list" class="clip-list"></div>
-
-          <div class="quick-options-bar">
-            <label class="checkbox-label">
-              <input id="clip-audio-only" type="checkbox" />
-              <span>Audio-only</span>
-            </label>
-            <label class="inline-field">
-              <span>Audio Format</span>
-              <select id="clip-audio-format">
-                <option value="wav" selected>WAV (Editing)</option>
-                <option value="mp3">MP3</option>
-              </select>
-            </label>
-            <label class="inline-field">
-              <span>Padding (sec)</span>
-              <input id="clip-padding" type="number" min="0" max="60" step="0.5" value="0" />
-            </label>
-            <label class="checkbox-label" title="Uses --force-keyframes-at-cuts for exact cut points (slower)">
-              <input id="clip-force-keyframes" type="checkbox" />
-              <span>Exact Cuts (Force Keyframes)</span>
-            </label>
-          </div>
-
-          <div class="action-row">
-            <button id="download-clips-btn" class="btn btn-primary" type="button">Download Clips</button>
-            <button id="cancel-clips-btn" class="btn btn-danger hidden" type="button">Stop All</button>
-          </div>
-
           <div id="clips-summary-box" class="summary-box hidden"></div>
         </div>
       </section>
@@ -240,7 +230,7 @@
             <div class="form-group full-span">
               <label class="checkbox-label">
                 <input id="settings-audio-only" type="checkbox" />
-                <span>Enable Audio-Only mode by default for Multi-Clip</span>
+                <span>Enable Audio-Only mode by default</span>
               </label>
             </div>
 

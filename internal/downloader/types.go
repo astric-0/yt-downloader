@@ -46,6 +46,8 @@ type DownloadOptions struct {
 	Format         string
 	MergeFormat    string
 	MaxHeight      int
+	AudioOnly      bool
+	AudioFormat    string
 	ForceOverwrite bool
 	ExtraArgs      []string
 	OnProgress     func(Progress)

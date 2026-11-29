@@ -148,6 +148,8 @@ export namespace app {
 	    videoId: string;
 	    maxHeight: number;
 	    mergeFormat: string;
+	    audioOnly: boolean;
+	    audioFormat: string;
 	    forceOverwrite: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -163,6 +165,8 @@ export namespace app {
 	        this.videoId = source["videoId"];
 	        this.maxHeight = source["maxHeight"];
 	        this.mergeFormat = source["mergeFormat"];
+	        this.audioOnly = source["audioOnly"];
+	        this.audioFormat = source["audioFormat"];
 	        this.forceOverwrite = source["forceOverwrite"];
 	    }
 	}
