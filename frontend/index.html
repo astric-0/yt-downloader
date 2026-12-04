@@ -64,6 +64,23 @@
           <button id="reset-video-btn" class="btn btn-secondary" type="button" title="Clear URL, metadata, and download status">New Video</button>
         </div>
 
+        <div id="thumbnail-action-bar" class="thumbnail-bar hidden">
+          <div class="thumbnail-bar-controls">
+            <label class="inline-field">
+              <span>Thumbnail Format</span>
+              <select id="thumb-format-select">
+                <option value="original" selected>Original (No Convert)</option>
+                <option value="jpg">JPG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WEBP</option>
+              </select>
+            </label>
+            <button id="download-thumb-btn" class="btn btn-secondary btn-sm" type="button">Download Thumbnail</button>
+            <span class="hint">Best quality • saves to current folder</span>
+          </div>
+          <div id="thumb-result-banner" class="result-banner hidden"></div>
+        </div>
+
         <div id="video-info-error" class="inline-error hidden"></div>
 
         <div id="video-info-card" class="video-meta hidden">
@@ -307,6 +324,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

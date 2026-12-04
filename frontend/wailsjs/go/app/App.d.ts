@@ -26,6 +26,8 @@ export function DownloadClips(arg1:app.MultiClipRequest):Promise<Array<app.ClipR
 
 export function DownloadFullVideo(arg1:app.FullVideoRequest):Promise<void>;
 
+export function DownloadThumbnail(arg1:app.ThumbnailRequest):Promise<downloader.ThumbnailResult>;
+
 export function FetchVideoInfo(arg1:string):Promise<downloader.VideoInfo>;
 
 export function GetAppVersion():Promise<string>;

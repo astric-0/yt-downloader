@@ -116,11 +116,18 @@ type ClipResultDTO struct {
 	Error      string `json:"error"`
 }
 
+type ThumbnailRequest struct {
+	URL       string `json:"url"`
+	OutputDir string `json:"outputDir"`
+	Format    string `json:"format"`
+}
+
 type mediaDownloader interface {
 	FetchMetadata(ctx context.Context, url string) (*downloader.VideoInfo, error)
 	ResolveOutputPath(ctx context.Context, opts downloader.DownloadOptions) (string, error)
 	Download(ctx context.Context, opts downloader.DownloadOptions) error
 	DownloadClips(ctx context.Context, opts downloader.ClipDownloadOptions) ([]downloader.ClipResult, error)
+	DownloadThumbnail(ctx context.Context, opts downloader.ThumbnailOptions) (downloader.ThumbnailResult, error)
 }
 
 type appUpdater interface {
@@ -319,6 +326,15 @@ func (a *App) SelectDownloadDir(currentDir string) (string, error) {
 func (a *App) FetchVideoInfo(url string) (*downloader.VideoInfo, error) {
 	ctx := a.baseContext()
 	return a.currentDownloader().FetchMetadata(ctx, url)
+}
+
+// DownloadThumbnail downloads the best available thumbnail for a single video URL.
+func (a *App) DownloadThumbnail(req ThumbnailRequest) (downloader.ThumbnailResult, error) {
+	return a.currentDownloader().DownloadThumbnail(a.baseContext(), downloader.ThumbnailOptions{
+		URL:       req.URL,
+		OutputDir: req.OutputDir,
+		Format:    req.Format,
+	})
 }
 
 // ValidateClip validates a start/end timestamp range against an optional video duration.
