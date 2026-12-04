@@ -12,6 +12,7 @@ import (
 
 	"github.com/astric-0/yt-downloader/internal/deps"
 	"github.com/astric-0/yt-downloader/internal/downloader"
+	"github.com/astric-0/yt-downloader/internal/updater"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -122,19 +123,30 @@ type mediaDownloader interface {
 	DownloadClips(ctx context.Context, opts downloader.ClipDownloadOptions) ([]downloader.ClipResult, error)
 }
 
+type appUpdater interface {
+	CurrentVersion() string
+	CheckForUpdate(ctx context.Context) (updater.UpdateInfo, error)
+	ApplyUpdate(ctx context.Context, req updater.ApplyRequest, onProgress func(updater.DownloadProgress)) error
+}
+
 // App is the Wails application struct bound to the desktop frontend.
 type App struct {
-	ctx           context.Context
-	checkDeps     func() deps.Report
-	newDownloader func(deps.Report) mediaDownloader
-	dl            mediaDownloader
-	emitEvent     func(name string, data ...any)
-	openDirDialog func(title, defaultDir string) (string, error)
-	userHomeDir   func() (string, error)
-	statFile      func(string) (os.FileInfo, error)
+	ctx            context.Context
+	checkDeps      func() deps.Report
+	newDownloader  func(deps.Report) mediaDownloader
+	dl             mediaDownloader
+	upd            appUpdater
+	cleanupOld     func()
+	quitApp        func()
+	openBrowserURL func(url string)
+	emitEvent      func(name string, data ...any)
+	openDirDialog  func(title, defaultDir string) (string, error)
+	userHomeDir    func() (string, error)
+	statFile       func(string) (os.FileInfo, error)
 
 	mu               sync.Mutex
 	cancelWork       context.CancelFunc
+	updating         bool
 	clipCancels      map[int]context.CancelFunc
 	clipStems        map[int][]string
 	clipPaths        map[int]string
@@ -150,12 +162,24 @@ func New() *App {
 		newDownloader: func(r deps.Report) mediaDownloader {
 			return downloader.NewFromReport(r)
 		},
+		upd:         updater.New(),
+		cleanupOld:  updater.CleanupOldBinary,
 		userHomeDir: os.UserHomeDir,
 		statFile:    os.Stat,
 	}
 	a.emitEvent = func(name string, data ...any) {
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, name, data...)
+		}
+	}
+	a.quitApp = func() {
+		if a.ctx != nil {
+			runtime.Quit(a.ctx)
+		}
+	}
+	a.openBrowserURL = func(rawURL string) {
+		if a.ctx != nil {
+			runtime.BrowserOpenURL(a.ctx, rawURL)
 		}
 	}
 	a.openDirDialog = func(title, defaultDir string) (string, error) {
@@ -174,6 +198,64 @@ func New() *App {
 // Startup is called by Wails when the app window is created.
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+	if a.cleanupOld != nil {
+		go a.cleanupOld()
+	}
+}
+
+// GetAppVersion returns the current YT Downloader version string.
+func (a *App) GetAppVersion() string {
+	return a.upd.CurrentVersion()
+}
+
+// CheckForUpdates queries GitHub Releases for a newer version of YT Downloader.
+func (a *App) CheckForUpdates() (updater.UpdateInfo, error) {
+	return a.upd.CheckForUpdate(a.baseContext())
+}
+
+// ApplyUpdate downloads and verifies the release binary, swaps it in place, and restarts the app.
+func (a *App) ApplyUpdate(req updater.ApplyRequest) error {
+	a.mu.Lock()
+	if a.cancelWork != nil {
+		a.mu.Unlock()
+		return errors.New("please wait for active downloads to finish or stop them before updating")
+	}
+	if a.updating {
+		a.mu.Unlock()
+		return errors.New("an update is already in progress")
+	}
+	a.updating = true
+	a.mu.Unlock()
+
+	defer func() {
+		a.mu.Lock()
+		a.updating = false
+		a.mu.Unlock()
+	}()
+
+	err := a.upd.ApplyUpdate(a.baseContext(), req, func(p updater.DownloadProgress) {
+		a.emitEvent("update:progress", p)
+	})
+	if err != nil {
+		return err
+	}
+
+	if a.quitApp != nil {
+		a.quitApp()
+	}
+	return nil
+}
+
+// OpenExternalURL opens an HTTPS URL in the user's default browser.
+func (a *App) OpenExternalURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if !strings.HasPrefix(strings.ToLower(trimmed), "https://") {
+		return errors.New("only HTTPS URLs can be opened")
+	}
+	if a.openBrowserURL != nil {
+		a.openBrowserURL(trimmed)
+	}
+	return nil
 }
 
 // CheckDependencies inspects yt-dlp and ffmpeg availability and refreshes the downloader paths.

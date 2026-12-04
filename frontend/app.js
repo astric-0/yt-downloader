@@ -5,6 +5,8 @@ const state = {
   outputDir: "",
   videoInfo: null,
   isDownloading: false,
+  isUpdating: false,
+  updateInfo: null,
   userCancelled: false,
   clipStoppedAny: false,
   clips: [],
@@ -29,6 +31,13 @@ async function initAppData() {
     setOutputDir(dir || ".");
   } catch (err) {
     setOutputDir(".");
+  }
+
+  try {
+    const version = await api.GetAppVersion();
+    document.getElementById("app-version-label").textContent = version || "dev";
+  } catch (err) {
+    document.getElementById("app-version-label").textContent = "unknown";
   }
 
   await refreshDependencies();
@@ -65,6 +74,9 @@ function switchView(viewName) {
 function bindEvents() {
   document.getElementById("recheck-deps-btn").addEventListener("click", refreshDependencies);
   document.getElementById("settings-recheck-btn").addEventListener("click", refreshDependencies);
+  document.getElementById("check-updates-btn").addEventListener("click", checkForUpdates);
+  document.getElementById("apply-update-btn").addEventListener("click", applyAvailableUpdate);
+  document.getElementById("update-open-release-btn").addEventListener("click", openUpdateReleasePage);
 
   document.getElementById("sidebar-browse-btn").addEventListener("click", chooseFolder);
   document.getElementById("settings-browse-btn").addEventListener("click", chooseFolder);
@@ -188,6 +200,20 @@ function subscribeRuntimeEvents() {
     if (el) el.textContent = state.clips[idx].progressText;
     const stopBtn = document.querySelector(`[data-clip-stop="${idx}"]`);
     if (stopBtn) stopBtn.classList.toggle("hidden", done);
+  });
+
+  window.runtime.EventsOn("update:progress", (p) => {
+    if (!p) return;
+    const box = document.getElementById("update-progress-box");
+    box.classList.remove("hidden");
+    const pct = Math.max(0, Math.min(100, Number(p.percent || 0)));
+    document.getElementById("update-progress-status").textContent = p.status || "Updating...";
+    document.getElementById("update-progress-pct").textContent = `${pct.toFixed(1)}%`;
+    document.getElementById("update-progress-fill").style.width = `${pct}%`;
+    const meta = p.totalBytes > 0
+      ? `${formatBytes(p.downloadedBytes)} / ${formatBytes(p.totalBytes)}`
+      : (p.downloadedBytes > 0 ? formatBytes(p.downloadedBytes) : "");
+    document.getElementById("update-progress-meta").textContent = meta;
   });
 }
 
@@ -851,6 +877,117 @@ function showClipConflictsModal(conflicts) {
   });
 }
 
+// --- App Updates ---
+async function checkForUpdates() {
+  const api = appAPI();
+  if (!api || state.isUpdating) return;
+
+  const checkBtn = document.getElementById("check-updates-btn");
+  const banner = document.getElementById("update-status-banner");
+  const box = document.getElementById("update-available-box");
+  const progressBox = document.getElementById("update-progress-box");
+
+  checkBtn.disabled = true;
+  checkBtn.textContent = "Checking...";
+  banner.classList.add("hidden");
+  box.classList.add("hidden");
+  progressBox.classList.add("hidden");
+
+  try {
+    const info = await api.CheckForUpdates();
+    state.updateInfo = info;
+    if (info.currentVersion) {
+      document.getElementById("app-version-label").textContent = info.currentVersion;
+    }
+
+    if (!info.updateAvailable) {
+      const msg = info.latestVersion
+        ? `You're up to date (${info.currentVersion}).`
+        : `No updates available (${info.currentVersion}).`;
+      showBanner(banner, "success", msg);
+      return;
+    }
+
+    document.getElementById("update-version-title").textContent =
+      `${info.latestVersion} available (current: ${info.currentVersion})`;
+    const sizeText = info.assetSize > 0 ? ` • ${formatBytes(info.assetSize)}` : "";
+    document.getElementById("update-asset-meta").textContent = `${info.assetName || "Windows executable"}${sizeText}`;
+
+    const notesEl = document.getElementById("update-release-notes");
+    const notes = String(info.releaseNotes || "").trim();
+    if (notes) {
+      notesEl.textContent = notes;
+      notesEl.classList.remove("hidden");
+    } else {
+      notesEl.textContent = "";
+      notesEl.classList.add("hidden");
+    }
+
+    document.getElementById("update-open-release-btn").classList.toggle("hidden", !info.releaseUrl);
+    box.classList.remove("hidden");
+  } catch (err) {
+    showBanner(banner, "error", `Update check failed: ${formatError(err)}`);
+  } finally {
+    checkBtn.disabled = false;
+    checkBtn.textContent = "Check for Updates";
+  }
+}
+
+async function applyAvailableUpdate() {
+  const api = appAPI();
+  if (!api || !state.updateInfo || state.isUpdating) return;
+
+  const banner = document.getElementById("update-status-banner");
+  if (state.isDownloading) {
+    showBanner(banner, "error", "Please wait for active downloads to finish or stop them before updating.");
+    return;
+  }
+
+  const checkBtn = document.getElementById("check-updates-btn");
+  const applyBtn = document.getElementById("apply-update-btn");
+  const releaseBtn = document.getElementById("update-open-release-btn");
+  const progressBox = document.getElementById("update-progress-box");
+
+  state.isUpdating = true;
+  checkBtn.disabled = true;
+  applyBtn.disabled = true;
+  releaseBtn.disabled = true;
+  applyBtn.textContent = "Updating...";
+  banner.classList.add("hidden");
+  document.getElementById("update-progress-status").textContent = "Starting update...";
+  document.getElementById("update-progress-pct").textContent = "0%";
+  document.getElementById("update-progress-fill").style.width = "0%";
+  document.getElementById("update-progress-meta").textContent = "";
+  progressBox.classList.remove("hidden");
+
+  try {
+    await api.ApplyUpdate({
+      downloadUrl: state.updateInfo.downloadUrl,
+      sha256: state.updateInfo.sha256 || "",
+      totalBytes: state.updateInfo.assetSize || 0,
+    });
+  } catch (err) {
+    state.isUpdating = false;
+    checkBtn.disabled = false;
+    applyBtn.disabled = false;
+    releaseBtn.disabled = false;
+    applyBtn.textContent = "Update & Restart";
+    progressBox.classList.add("hidden");
+    showBanner(banner, "error", `Update failed: ${formatError(err)}`);
+  }
+}
+
+async function openUpdateReleasePage() {
+  const api = appAPI();
+  const url = state.updateInfo && state.updateInfo.releaseUrl;
+  if (!api || !url) return;
+  try {
+    await api.OpenExternalURL(url);
+  } catch (err) {
+    showBanner(document.getElementById("update-status-banner"), "error", `Could not open release page: ${formatError(err)}`);
+  }
+}
+
 // --- Helpers ---
 function isValidHttpUrl(str) {
   return /^https?:\/\/\S+$/i.test(String(str || "").trim());
@@ -869,6 +1006,24 @@ function formatDuration(sec) {
   const s = total % 60;
   const pad = (n) => String(n).padStart(2, "0");
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function formatError(err) {
+  const msg = err && typeof err === "object" && err.message ? err.message : String(err ?? "Unknown error");
+  return msg.replace(/^Error:\s*/i, "");
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB"];
+  let val = n / 1024;
+  let idx = 0;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx++;
+  }
+  return `${val.toFixed(1)} ${units[idx]}`;
 }
 
 function escapeHtml(str) {

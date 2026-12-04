@@ -10,6 +10,7 @@ import (
 
 	"github.com/astric-0/yt-downloader/internal/deps"
 	"github.com/astric-0/yt-downloader/internal/downloader"
+	"github.com/astric-0/yt-downloader/internal/updater"
 )
 
 type stubDownloader struct {
@@ -346,5 +347,87 @@ func TestSessionArtifactsListAndDelete(t *testing.T) {
 	gotExact0 := a.ListClipArtifacts(0)
 	if len(gotExact0) != 1 || gotExact0[0] != auto0 {
 		t.Fatalf("expected only clip 0 exact path %q, got %v", auto0, gotExact0)
+	}
+}
+
+type stubUpdater struct {
+	version    string
+	checkInfo  updater.UpdateInfo
+	checkErr   error
+	applyErr   error
+	lastReq    updater.ApplyRequest
+	emitSample bool
+}
+
+func (s *stubUpdater) CurrentVersion() string {
+	return s.version
+}
+
+func (s *stubUpdater) CheckForUpdate(_ context.Context) (updater.UpdateInfo, error) {
+	return s.checkInfo, s.checkErr
+}
+
+func (s *stubUpdater) ApplyUpdate(_ context.Context, req updater.ApplyRequest, onProgress func(updater.DownloadProgress)) error {
+	s.lastReq = req
+	if s.emitSample && onProgress != nil {
+		onProgress(updater.DownloadProgress{Status: "Downloading update...", Percent: 50, DownloadedBytes: 50, TotalBytes: 100})
+	}
+	return s.applyErr
+}
+
+func TestUpdaterBindings(t *testing.T) {
+	a := New()
+	stub := &stubUpdater{
+		version: "v0.2.0",
+		checkInfo: updater.UpdateInfo{
+			CurrentVersion:  "v0.2.0",
+			LatestVersion:   "v0.3.0",
+			UpdateAvailable: true,
+			DownloadURL:     "https://github.com/astric-0/yt-downloader/releases/download/v0.3.0/ytd-v0.3.0-windows-amd64.exe",
+		},
+		emitSample: true,
+	}
+	a.upd = stub
+
+	if got := a.GetAppVersion(); got != "v0.2.0" {
+		t.Fatalf("expected version v0.2.0, got %q", got)
+	}
+
+	info, err := a.CheckForUpdates()
+	if err != nil || !info.UpdateAvailable || info.LatestVersion != "v0.3.0" {
+		t.Fatalf("unexpected CheckForUpdates result: (%+v, %v)", info, err)
+	}
+
+	var events []string
+	a.emitEvent = func(name string, _ ...any) {
+		events = append(events, name)
+	}
+	quitCalled := false
+	a.quitApp = func() { quitCalled = true }
+
+	// Cannot update while a download is active.
+	a.cancelWork = func() {}
+	if err := a.ApplyUpdate(updater.ApplyRequest{DownloadURL: info.DownloadURL}); err == nil {
+		t.Fatal("expected ApplyUpdate to fail while download is active")
+	}
+	a.cancelWork = nil
+
+	if err := a.ApplyUpdate(updater.ApplyRequest{DownloadURL: info.DownloadURL, TotalBytes: 100}); err != nil {
+		t.Fatalf("ApplyUpdate error: %v", err)
+	}
+	if !quitCalled {
+		t.Fatal("expected quitApp to be called after successful update")
+	}
+	if len(events) != 1 || events[0] != "update:progress" {
+		t.Fatalf("expected update:progress event, got %v", events)
+	}
+
+	var opened string
+	a.openBrowserURL = func(u string) { opened = u }
+	if err := a.OpenExternalURL("http://example.com"); err == nil {
+		t.Fatal("expected non-HTTPS URL to be rejected")
+	}
+	if err := a.OpenExternalURL("https://github.com/astric-0/yt-downloader/releases"); err != nil || opened == "" {
+		t.Fatalf("expected HTTPS URL to open, got (%q, %v)", opened, err)
 	}
 }
