@@ -19,7 +19,7 @@ import (
 )
 
 // Version is the current application version. Overridable at build time via -ldflags.
-var Version = "v0.3.0"
+var Version = "v0.4.0"
 
 // DefaultRepo is the GitHub repository slug used for release checks.
 const DefaultRepo = "astric-0/yt-downloader"
