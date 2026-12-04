@@ -13,7 +13,7 @@ A Windows desktop app for downloading YouTube videos and extracting multiple tim
 
 If you don't want to build from source, grab the latest versioned executable from the [`releases/`](releases/) folder:
 
-- **Latest (`v0.2.0`):** [`releases/ytd-v0.2.0-windows-amd64.exe`](releases/ytd-v0.2.0-windows-amd64.exe)
+- **Latest (`v0.3.0`):** [`releases/ytd-v0.3.0-windows-amd64.exe`](releases/ytd-v0.3.0-windows-amd64.exe)
 
 > **Note:** Make sure [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`ffmpeg`](https://ffmpeg.org/) are installed (via `winget` below) or placed in a `bin\` folder next to the `.exe`.
 
