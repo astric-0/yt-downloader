@@ -1,4 +1,8 @@
+import { initThumbnail } from "./thumbnail.js";
+
 const appAPI = () => window.go && window.go.app && window.go.app.App;
+
+let thumbnailModule = null;
 
 const state = {
   view: "download",
@@ -13,14 +17,27 @@ const state = {
 };
 
 // --- Initialization ---
-window.addEventListener("DOMContentLoaded", async () => {
+async function initApp() {
   bindNavigation();
   bindEvents();
+  thumbnailModule = initThumbnail({
+    state,
+    appAPI,
+    isValidHttpUrl,
+    showBanner,
+    formatError,
+  });
   subscribeRuntimeEvents();
   await initAppData();
   renderClips();
   updateOptionStates();
-});
+}
+
+if (document.readyState === "loading") {
+  window.addEventListener("DOMContentLoaded", initApp);
+} else {
+  initApp();
+}
 
 async function initAppData() {
   const api = appAPI();
@@ -774,6 +791,9 @@ function resetForNewVideo() {
   state.clips = [];
   document.getElementById("clips-summary-box").classList.add("hidden");
   renderClips();
+  if (thumbnailModule) {
+    thumbnailModule.reset();
+  }
 }
 
 function resetFullProgressUI() {

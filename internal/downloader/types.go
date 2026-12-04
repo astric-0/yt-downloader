@@ -102,3 +102,16 @@ type Progress struct {
 	Speed      string
 	ETA        string
 }
+
+// ThumbnailOptions configures downloading the best available thumbnail for a single video.
+type ThumbnailOptions struct {
+	URL       string
+	OutputDir string
+	Format    string // "", "original", "jpg", "png", "webp"
+}
+
+// ThumbnailResult reports the saved thumbnail location.
+type ThumbnailResult struct {
+	OutputPath string `json:"outputPath"`
+	Filename   string `json:"filename"`
+}

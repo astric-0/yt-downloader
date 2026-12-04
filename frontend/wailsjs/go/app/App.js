@@ -46,6 +46,10 @@ export function DownloadFullVideo(arg1) {
   return window['go']['app']['App']['DownloadFullVideo'](arg1);
 }
 
+export function DownloadThumbnail(arg1) {
+  return window['go']['app']['App']['DownloadThumbnail'](arg1);
+}
+
 export function FetchVideoInfo(arg1) {
   return window['go']['app']['App']['FetchVideoInfo'](arg1);
 }

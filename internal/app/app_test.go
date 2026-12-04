@@ -21,6 +21,9 @@ type stubDownloader struct {
 	lastClipOpts   downloader.ClipDownloadOptions
 	clipResults    []downloader.ClipResult
 	clipErr        error
+	lastThumbOpts  downloader.ThumbnailOptions
+	thumbResult    downloader.ThumbnailResult
+	thumbErr       error
 }
 
 func (s *stubDownloader) FetchMetadata(_ context.Context, _ string) (*downloader.VideoInfo, error) {
@@ -45,6 +48,11 @@ func (s *stubDownloader) DownloadClips(_ context.Context, opts downloader.ClipDo
 		opts.OnProgress(0, downloader.Progress{Status: "downloading", Percent: 75})
 	}
 	return s.clipResults, s.clipErr
+}
+
+func (s *stubDownloader) DownloadThumbnail(_ context.Context, opts downloader.ThumbnailOptions) (downloader.ThumbnailResult, error) {
+	s.lastThumbOpts = opts
+	return s.thumbResult, s.thumbErr
 }
 
 func TestCheckDependencies(t *testing.T) {
@@ -429,5 +437,31 @@ func TestUpdaterBindings(t *testing.T) {
 	}
 	if err := a.OpenExternalURL("https://github.com/astric-0/yt-downloader/releases"); err != nil || opened == "" {
 		t.Fatalf("expected HTTPS URL to open, got (%q, %v)", opened, err)
+	}
+}
+
+func TestDownloadThumbnailBinding(t *testing.T) {
+	stub := &stubDownloader{
+		thumbResult: downloader.ThumbnailResult{
+			OutputPath: `C:\Out\Video [abc].jpg`,
+			Filename:   "Video [abc].jpg",
+		},
+	}
+	a := New()
+	a.dl = stub
+
+	res, err := a.DownloadThumbnail(ThumbnailRequest{
+		URL:       "https://youtu.be/abc",
+		OutputDir: `C:\Out`,
+		Format:    "jpg",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stub.lastThumbOpts.URL != "https://youtu.be/abc" || stub.lastThumbOpts.OutputDir != `C:\Out` || stub.lastThumbOpts.Format != "jpg" {
+		t.Fatalf("thumbnail options not forwarded: %+v", stub.lastThumbOpts)
+	}
+	if res.OutputPath != `C:\Out\Video [abc].jpg` || res.Filename != "Video [abc].jpg" {
+		t.Fatalf("unexpected thumbnail result: %+v", res)
 	}
 }

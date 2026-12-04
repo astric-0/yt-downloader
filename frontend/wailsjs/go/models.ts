@@ -224,6 +224,22 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class ThumbnailRequest {
+	    url: string;
+	    outputDir: string;
+	    format: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThumbnailRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.url = source["url"];
+	        this.outputDir = source["outputDir"];
+	        this.format = source["format"];
+	    }
+	}
 	export class ValidationResult {
 	    valid: boolean;
 	    startSec: number;
@@ -275,6 +291,20 @@ export namespace downloader {
 	        this.acodec = source["acodec"];
 	        this.filesize = source["filesize"];
 	        this.filesize_approx = source["filesize_approx"];
+	    }
+	}
+	export class ThumbnailResult {
+	    outputPath: string;
+	    filename: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ThumbnailResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.outputPath = source["outputPath"];
+	        this.filename = source["filename"];
 	    }
 	}
 	export class VideoInfo {
