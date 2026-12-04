@@ -250,6 +250,43 @@
           </div>
           <div id="settings-deps-list" class="deps-settings-list"></div>
         </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>App &amp; Updates</h2>
+              <span class="hint">Current version: <strong id="app-version-label">-</strong></span>
+            </div>
+            <button id="check-updates-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
+          </div>
+
+          <div id="update-status-banner" class="result-banner hidden"></div>
+
+          <div id="update-available-box" class="update-box hidden">
+            <div class="update-box-header">
+              <div>
+                <strong id="update-version-title">New version available</strong>
+                <div id="update-asset-meta" class="field-help"></div>
+              </div>
+              <div class="update-actions">
+                <button id="update-open-release-btn" class="btn btn-secondary btn-sm" type="button">View Release</button>
+                <button id="apply-update-btn" class="btn btn-primary btn-sm" type="button">Update &amp; Restart</button>
+              </div>
+            </div>
+            <pre id="update-release-notes" class="update-notes hidden"></pre>
+          </div>
+
+          <div id="update-progress-box" class="progress-box hidden">
+            <div class="progress-header">
+              <span id="update-progress-status">Downloading update...</span>
+              <span id="update-progress-pct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="update-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <div id="update-progress-meta" class="progress-meta"></div>
+          </div>
+        </div>
       </section>
     </main>
   </div>
